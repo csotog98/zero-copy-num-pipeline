@@ -1,7 +1,20 @@
 #include "num_types.hpp"
+#include <cstdlib>
 #include <random>
 #include <algorithm>
 #include <iostream>
+#include <vector>
+
+inline constexpr double epsilon = 1e-12;
+
+struct TickRecord {
+    double desired_pos;
+    double measured_pos; //before applying force
+    double calculated_force;
+    bool saturated; //was force saturated?
+
+    TickRecord(double d_pos) : desired_pos(d_pos) {}
+};
 
 //simulated plant (1D hardware)
 class SimulatedOneAxisPlant {
@@ -21,13 +34,16 @@ class SimulatedOneAxisPlant {
         double get_position() const {
             return position_;
         }
-        //maybe add noise_dist_
+
+        double get_noisy_position() {
+            return std::clamp(position_ + noise_dist_(rng_), -max_pos_, max_pos_);
+        }
 
     private:
         const double damping = 0.1;
         const double mass = 1.0;
         const double max_noise_dist_ = 0.001;
-        const double max_force_ = 10.0;
+        const double max_force_ = 10.0; // max force the mahine can do
         const double max_vel_ = 10.0;
         const double max_pos_ = 10.0;
         std::mt19937 rng_;
@@ -56,31 +72,59 @@ class SimulatedOneAxisController {
 
     private:
         double kp_;
-        const double max_force_ = 10.0; //written twice. Once here (controller) and once in plant
+        const double max_force_ = 10.0; // max force the software allows to emit
         double last_force_ = 0.0;
 };
 
 
+void replay_trace(std::vector<TickRecord> recorded_ticks, SimulatedOneAxisController controller){
+
+    std::vector<int> missmatches;
+
+    for (size_t i = 0; i < recorded_ticks.size(); ++i) {
+        TickRecord& tick = recorded_ticks[i];
+        bool saturated;
+        double computed_force = controller.compute_force(tick.desired_pos, tick.measured_pos, saturated);
+        if (std::abs(computed_force - tick.calculated_force) > epsilon || saturated != tick.saturated){
+            missmatches.push_back(i);
+            std::cout << "Missmatch in [" << i << "]" << std::endl; 
+        }
+    }
+    
+}
+
+
 int main(){
 
-
-    SimulatedOneAxisController control(0.005);
-    bool sat = false;
+    const double kp = 0.005;
+    SimulatedOneAxisController control(kp);
 
     SimulatedOneAxisPlant plant(-1);
-    
-    
 
-    double measured_pos = 0;
+    const size_t num_steps = 1000;
+    const double dt = 0.1;
+    const double desired_pos = 5.0;
 
-    for (size_t i = 0; i < 1000; ++i){
-        // std::cout << "Hi1!!!" << std::endl;
-        double force = control.compute_force(5, measured_pos, sat);
-        // std::cout << "Hi2!!!" << std::endl;
-        plant.step(force, 0.1);
-        measured_pos = plant.get_position();
-        std::cout << plant.get_position() << std::endl;
+    std::vector<TickRecord> recorded_ticks;
+
+    for (size_t i = 0; i < num_steps; ++i){
+        TickRecord this_tick(desired_pos);
+        this_tick.measured_pos = plant.get_noisy_position();
+
+        this_tick.calculated_force = control.compute_force(desired_pos, this_tick.measured_pos, this_tick.saturated);
+
+        plant.step(this_tick.calculated_force, dt);
+        
+        recorded_ticks.push_back(this_tick);
+        
+        (i % 50 == 0) ? (void)(std::cout << plant.get_position() << std::endl) : void();
+        
     }
+
+    std::cout << "num of vec " << recorded_ticks.size() << std::endl;
+
+    SimulatedOneAxisController controller_replay(kp);
+    replay_trace(recorded_ticks, controller_replay);
 
     return 0;
 }
