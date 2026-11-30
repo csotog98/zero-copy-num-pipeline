@@ -2,6 +2,8 @@
 
 #include <vector>
 #include "num_types.hpp"
+#include "controller.hpp"
+#include "replay.hpp"
 
 
 
@@ -11,4 +13,6 @@ namespace benchmark {
         float bias,
         size_t kIterations
     );
+
+    void replay_trace(std::vector<TickRecord>& recorded_ticks, SimulatedOneAxisController& controller);
 }

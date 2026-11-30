@@ -11,8 +11,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(output_executable 
     src/main.cpp
-    src/pipeline_ops.cpp
-    src/benchmark.cpp
+    src/plant.cpp
+    src/controller.cpp
+    src/replay.cpp
 )
 
 target_include_directories(output_executable PRIVATE 
